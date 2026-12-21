@@ -1,93 +1,49 @@
-> **RE4R Hybrid 1024 Beta 2** · [中文安装与导出说明](RE4R-Hybrid-1024.md) · 本分支请使用专用测试包，下面是上游说明。
+# RE Mesh Editor · RE4R Hybrid 1024
 
-# RE-Mesh-Editor-BlendShape
+**Beta 2**　·　Funnyguysmz 维护　·　Blender 4.3.2 / 5.1.2　·　Windows x64
 
-A Blender add-on for importing and exporting RE Engine mesh and mdf2 files, focused on
-**blendshape (shape key) support** for Monster Hunter Wilds, Monster Hunter Rise, Resident Evil and Onimusha: Way of the Sword.
+让《生化危机 4 重制版》的单个 Mesh 最多使用 **1,024 根加权骨骼**。制作多层裙摆、袖套和外套时，可以给不同区域保留独立骨链。插件在导出时逐顶点选择编码，自动更新相关材质引用。
 
-> **AI-assisted project.** Most of the code and the file-format research in this fork were
-> written with the help of an AI coding assistant (Anthropic's Claude), and reviewed, tested and
-> directed by the maintainer. Format conclusions are checked against vanilla game files, but please
-> report anything that looks wrong.
+[中文操作指南](RE4R-Hybrid-1024.md) · [上游功能与英文文档](README.upstream.md) · [当前源码](https://github.com/Funnyguysmz/RE-Mesh-Editor-BlendShape/tree/main)
 
-## Lineage
+## 安装 Beta 2
 
-This repository is a fork of a fork:
+已有试用包时，直接使用 `RE-Mesh-Editor-RE4R-Hybrid1024-Beta2.zip`。也可在本仓库根目录运行以下命令，从当前提交生成安装包。
 
-1. **[RE Mesh Editor](https://github.com/NSACloud/RE-Mesh-Editor)** by **NSA Cloud**: the original
-   add-on (mesh, mdf2, tex, chain and other RE Engine formats). Development there has ended.
-2. **[RE-Mesh-Editor-MeshFixes](https://github.com/Ridog8/RE-Mesh-Editor-MeshFixes)** by **Ridog8**:
-   the direct upstream. It improves custom weight precision, adds corner-attribute vertex splitting
-   so exported normals are preserved, optional weight normalization, DD2 secondary weight and
-   TU 3.2 fixes, extended weight packing (Wilds / Onimusha), and the first MH Wilds blendshape and
-   Onimusha mesh support.
-3. **RE-Mesh-Editor-BlendShape** (this repository), by **Dimcirui**.
+```sh
+git archive --format=zip --prefix=RE-Mesh-Editor/ -o ../RE-Mesh-Editor-Hybrid.zip HEAD __init__.py addon_updater.py addon_updater_ops.py modules Presets LICENSE.GPL README.md README.upstream.md RE4R-Hybrid-1024.md
+```
 
-All credit for the add-on itself goes to NSA Cloud and Ridog8; see their repositories for the full
-feature list, documentation and credits.
+1. 备份旧插件和自定义预设，停用其他版本的 RE Mesh Editor。
+2. 在 Blender 的 **编辑 → 偏好设置 → 插件 → 从磁盘安装** 中选择 ZIP，启用插件。
+3. 确认插件名称含 **RE4R Hybrid 1024 beta 2**。版本号沿用上游 0.75.2。此版本手动更新，后续改动集中在 `main`。
 
-## What this fork changes
+## 从导入到交付
 
-**Blendshapes (shape keys)**
+1. 复制完整 Mod，保留 `natives/STM` 下的 Mesh、同名 MDF 和所引用的 MMTR。只在副本上操作。
+2. 导入 `.mesh.221108797`，正常编辑权重。关闭 **Limit Total**，避免提前裁掉有效影响。
+3. 先完成材质编辑，最后导出 Mesh。首次转换新模板时，在 **DXC x64** 中指定 [Microsoft DXC](https://github.com/microsoft/DirectXShaderCompiler/releases) 的 `bin/x64` 目录。
+4. 检查控制台中的加权骨骼数、扩展顶点数和材质名。把 Mesh、同名 `.mdf2.32` 和生成的 `_Chainsaw/MasterMaterial/Custom/H10` 模板一并交付，保留原有依赖。
 
-| Game | Import | Export | Notes |
-|---|---|---|---|
-| Monster Hunter Wilds | yes | yes |  |
-| Monster Hunter Rise: Sunbreak | yes | yes |  |
-| Resident Evil 4 Remake | yes | yes |  |
-| Onimusha: Way of the Sword | yes | yes |  |
-| Resident Evil Requiem (RE9) | yes | yes |  |
+## 哪些顶点能用扩展编码？
 
-- Shape key names longer than Blender's 63-byte limit keep their full game name through import
-  and export (game constraints bind channels by name).
-- Which shape keys are exported:
-  - **unchecked** (muted) keys are not exported;
-  - **locked** keys are applied to the exported mesh at their current value and are not exported as
-    shape keys;
-  - keys whose name starts with `DUMMY_` are also not exported (use them for previews).
-- Locked keys are baked with the authored normals turned by the surface's real turn. On meshes
-  whose normals are not stylised this is what Blender shows; on stylised normals it avoids the
-  swing Blender's custom normal decoding adds where a key shears the surface.
-- Export modes for shape keys: *Recalculate Normals (in game)*, *Keep Normals (as in Blender)*
-  (each key's normals as Blender shows them with the key applied) and *Keep Normals (surface turn)*,
-  the default: the authored normals turn only with the real turn of the surface, so stylised
-  normals keep their offset where a key shears the mesh. Both Keep Normals modes give the same
-  result on meshes whose normals are not stylised (all vanilla meshes).
-- **Static Normals** (Shape Keys panel, *RE Export: Static Normals* for the active key,
-  *All* / *None* for every exported and locked key), for stylised faces whose shading is authored:
-  - an exported key stores the authored normals instead of normals turned by its deformation
-    (*Keep Normals* export), so the key does not change the shading;
-  - a locked key is baked into the basis without changing its normals.
+1,024 是整份 Mesh 共享的骨骼表容量。每个顶点能混合几根骨骼，取决于该顶点的编码和材质模板。
 
-  Saved on the shape keys as `RE_StaticNormals` by key name; renaming a key in the UI keeps its
-  flag. Off by default.
-- Keep-normals meshes (8-byte rows, e.g. MH Wilds Seikret) store each channel's target normal
-  next to its position delta. Import keeps these rows per key (`RE_ImportedKeyNormals`), and a
-  *Keep Normals* export writes them back unchanged for every key whose coordinates and basis are
-  still as imported, so unedited keys keep their vanilla shading. An edited key, a Static Normals
-  key, a mesh with locked keys or modifiers that change the vertex count use the computed normals.
+| 材质模板 | 普通顶点 | 需要扩展的顶点 |
+| --- | --- | --- |
+| 支持的八槽模板 | 最多 8 个影响 | 最多 6 个影响 |
+| 已验证的四槽镭射外套模板 | 最多 4 个影响，第 4 个有效索引须小于 192 | 最多 3 个影响 |
 
-**Other changes**
+插件只重定向需要扩展的材质，保留像素着色器。遇到不支持的模板或权重布局会停止导出。请按报错定位材质和顶点，避免全局减权。CHAIN、JCNS 和 GPuC 仍需独立制作和验证。
 
-- Triangulating quads and n-gons on export keeps custom normals as Blender shows them (stylised
-  normals used to swing by up to ~90 degrees).
-- Onimusha: Way of the Sword mdf2 / tex support.
-- Faster export: vertex colors and UV layers are read in one pass instead of per corner
-- Fixes ported from the [TrueShadow01](https://github.com/TrueShadow01/REME-RE-Engine-Blender-Addon)
-  and [ZZtaii](https://github.com/ZZtaii/RE-Mesh-Editor) forks: atomic mesh writes and cleanup of
-  temporary export objects, UV validation, a progress display, *Preserve Original Material Table*,
-  and a test harness (`tests/`).
-- Vertices without a usable bone weight are bound to the first weighted bone again (with a warning)
-  instead of losing their skinning.
-- `REME_FEATURES` in `__init__.py` lets other add-ons detect what this version supports.
-- The built-in updater checks this repository.
+## 验证范围
 
-## Installation
+Kuro 1.5.1 身体 LOD0 的 449 和 1,024 两个版本均已在 Blender 4.3.2 与 5.1.2 完成导入、导出和回读。关闭拆点后，每组 47,162 个顶点的位置在容差内匹配，骨骼名和字节权重一致。新材质、其他 LOD、阴影和游戏内动态表现仍需单独验证。
 
-Download the repository as a zip (*Code > Download ZIP*) and install it in Blender via
-*Edit > Preferences > Add-ons > Install from Disk*. Disable other RE Mesh Editor versions first:
-they register the same operators.
+反馈问题时请附 Blender 版本、材质名、影响数、复现步骤和控制台报错。请勿上传游戏资产。
 
-## License
+## 来源与许可
 
-GPL, as the upstream projects (see `LICENSE.GPL`).
+本项目基于 [Dimcirui 的 BlendShape 分支](https://github.com/Dimcirui/RE-Mesh-Editor-BlendShape)，沿用其口型和基础法线处理。感谢 [NSA Cloud](https://github.com/NSACloud/RE-Mesh-Editor) 的原始编辑器和 [Ridog8](https://github.com/Ridog8/RE-Mesh-Editor-MeshFixes) 的 MeshFixes。
+
+插件遵循 [GPL v3](LICENSE.GPL)。部分 DXIL 处理代码改编自 MK 的 MMTR-Workbench，详见[组件许可](modules/mesh/hybrid_mmtr/LICENSE.txt)。安装包不含模型、游戏资源或 DXC。
