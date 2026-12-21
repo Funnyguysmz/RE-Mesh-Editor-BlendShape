@@ -1,0 +1,90 @@
+"""No Blender, game data or DXC required."""
+from io import BytesIO
+from types import SimpleNamespace as NS
+import importlib
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import types
+import unittest
+
+import numpy as np
+
+pkg = types.ModuleType("hybrid_tests")
+pkg.__path__ = [str(Path(__file__).resolve().parents[1])]
+sys.modules[pkg.__name__] = pkg
+base = pkg.__name__ + ".modules.mesh."
+codec = importlib.import_module(base + "re4_hybrid")
+writer = importlib.import_module(base + "file_re_mesh")
+parser = importlib.import_module(base + "re_mesh_parse")
+materials = importlib.import_module(base + "re4_materials")
+
+
+class HybridTests(unittest.TestCase):
+    def test_mixed_stream(self):
+        ids = np.array([[0, 255, 2, 3, 4, 5, 6, 7],
+                        [256, 511, 512, 1023, 0, 255, 0, 0]], dtype="<u2")
+        weights = np.array([[31] * 7 + [38], [40] * 5 + [55, 0, 0]])
+        stream = BytesIO()
+        writer.WriteToWeightBuffer(stream, weights / 255, ids, hybrid=True)
+        data = stream.getvalue()
+        self.assertEqual(data[:8], bytes(ids[0].tolist()))
+        self.assertEqual(struct.unpack_from("<II", data, 16),
+                         (0xc0000000 | 256 | 511 << 10 | 512 << 20,
+                          0xc0000000 | 1023 | 255 << 20))
+        actual, w = parser.ReadWeightBuffer(data, {"RE4Hybrid"})
+        np.testing.assert_array_equal(actual, ids)
+        np.testing.assert_allclose(np.array(w) * 255, weights)
+
+    def test_legacy_collision(self):
+        ids = np.array([[1, 2, 3, 200, 4, 5, 6, 255]])
+        w = np.array([[10, 20, 30, 40, 50, 60, 35, 10]], dtype="u1")
+        packed, out = codec.encode(ids, w)
+        self.assertFalse(codec.marked(packed).any())
+        self.assertCountEqual(zip(ids[0], w[0]), zip(packed[0], out[0]))
+
+    def test_all_slots(self):
+        ids = np.random.default_rng(21).integers(0, 1024, (1024, 8))
+        ids[:, 0] = np.arange(1024)
+        ids[:, 6:] = 0
+        weights = np.tile([5, 10, 15, 20, 30, 175, 0, 0], (1024, 1))
+        packed, w = codec.encode(ids, weights)
+        np.testing.assert_array_equal(codec.decode(packed, w), ids)
+        np.testing.assert_array_equal(weights, w)
+
+    def test_overflow(self):
+        for index, count in [(1024, 1), (256, 7)]:
+            with self.assertRaises(ValueError):
+                codec.encode(np.array([[index] + [1] * 7]),
+                             np.array([[1] * count + [0] * (8 - count)]))
+
+    def test_palette(self):
+        names = [str(i) for i in range(300)]
+        ids = np.array([[299, 1, 2, 3, 4, 5, 6, 7], [298] + [0] * 7])
+        part = NS(weightIndicesList=ids, weightList=ids > 0, materialIndex=0)
+        mesh = NS(skeleton=NS(weightedBones=names.copy()), materialNameList=["cloth"],
+                  mainMeshLODList=[NS(visconGroupList=[NS(subMeshList=[part])])])
+        self.assertEqual(codec.prepare(mesh, names), {"cloth"})
+        self.assertTrue((part.weightIndicesList[0] < 256).all())
+        np.testing.assert_array_equal(np.array(mesh.skeleton.weightedBones)[part.weightIndicesList],
+                                      np.array(names)[ids])
+
+    def test_bad_material_cannot_replace_mesh(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "natives/STM"
+            root.mkdir(parents=True)
+            dest = root / "test.mesh.221108797"
+            dest.write_bytes(b"good")
+            (root / "test.mdf2.32").write_bytes(b"invalid")
+            with self.assertRaises(ValueError):
+                materials.export_bundle(dest, None, {"cloth"}, self.fail)
+            self.assertEqual(dest.read_bytes(), b"good")
+
+    def test_resource_escape(self):
+        with self.assertRaises(ValueError):
+            materials.resource(Path.cwd(), "../escape.mmtr")
+
+
+if __name__ == "__main__":
+    unittest.main()

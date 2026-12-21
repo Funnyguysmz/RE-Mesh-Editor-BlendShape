@@ -78,7 +78,7 @@ def getMeshWeightLimits(gameName):
 		maxWeightedBones = 1024
 	else:
 		baseWeights = 8
-		maxWeightedBones = 256
+		maxWeightedBones = 1024 if gameName == "RE4" else 256
 	# DD2's 16 total slots are two separate 8-weight arrays.
 	maxTotalWeights = baseWeights * 2 if gameName in EXTENDED_WEIGHT_GAME_NAMES or gameName == "DD2" else baseWeights
 	return (baseWeights, maxTotalWeights, maxWeightedBones)
@@ -1618,6 +1618,9 @@ def importREMeshFile(filePath,options):
 	#print("DEBUG: Finished colllections")
 	if parsedMesh.skeleton != None:
 		
+		if meshVersion == 221108797:
+			meshCollection["RE4SourceMesh"] = os.path.abspath(filePath)
+			meshCollection["RE4Palette"] = json.dumps(parsedMesh.skeleton.weightedBones)
 		remapRE9Axes = gameName == "RE9" and options.get("re9BoneAxes",True)
 		armatureObj = importSkeleton(parsedMesh.skeleton,meshFileName.split(".mesh")[0]+" Armature",meshCollection,options["rotate90"],options["mergeArmature"],remapRE9Axes)
 	#Create dictionary of material names mapping to material data to avoid assigning the wrong material in case of name duplication
@@ -1944,7 +1947,7 @@ def exportREMeshFile(filePath,options):
 	
 	maxWeightsPerVertex = 8
 	maxWeightsPerVertexExtended = 16
-	maxWeightedBones = 256
+	maxWeightedBones = 1024 if meshVersion == 221108797 else 256
 	SIX_WEIGHT_GAMES = set(["SF6","MHWILDS","PRAG","MHS3","ONIWOTS"])
 	EXTENDED_WEIGHT_GAMES = set(["MHWILDS","PRAG","MHS3","ONIWOTS",])#Games with support for extended weight buffers
 	if gameName in SIX_WEIGHT_GAMES:
@@ -2354,6 +2357,7 @@ Use the "Limit Total and Normalize All Weights" button the RE Mesh tab.
 				
 				if isFirstLOD:
 					hasWeights = False
+					re4Groups = {g.group for v in cloneObj.data.vertices for g in v.groups if g.weight >= 0.002} if meshVersion == 221108797 else None
 					for vg in obj.vertex_groups:#If weight is applied to any vertex groups, add them to weighted bone set
 						
 						if vg.name.startswith("SHAPEKEY_"):
@@ -2362,7 +2366,9 @@ Use the "Limit Total and Normalize All Weights" button the RE Mesh tab.
 							shapeKeyBoneSet.add(vgName)
 						else:
 							vgName = vg.name
-						if any(vg.index in [g.group for g in v.groups] for v in cloneObj.data.vertices) and vgName in armatureBoneDict:
+						used = vg.index in re4Groups if re4Groups is not None else any(
+							vg.index in [g.group for g in v.groups] for v in cloneObj.data.vertices)
+						if used and vgName in armatureBoneDict:
 							weightedBonesSet.add(vgName)
 							hasWeights = True
 						else:
@@ -2436,7 +2442,7 @@ Use the "Limit Total and Normalize All Weights" button the RE Mesh tab.
 						continue
 					if options["selectedOnly"] and obj not in bpy.context.selected_objects:
 						continue
-					usedGroupIndices = {g.group for v in obj.data.vertices for g in v.groups}
+					usedGroupIndices = {g.group for v in obj.data.vertices for g in v.groups if meshVersion != 221108797 or g.weight >= 0.002}
 					for vg in obj.vertex_groups:
 						vgName = vg.name.removeprefix("SHAPEKEY_")
 						if vg.index in usedGroupIndices and vgName in armatureBoneDict:
@@ -3158,6 +3164,7 @@ Use the "Limit Total and Normalize All Weights" button the RE Mesh tab.
 	
 	if parsedMesh.skeleton != None and parsedMesh.skeleton.weightedBones != None and len(parsedMesh.skeleton.weightedBones) > maxWeightedBones:
 		print(f"\nMaximum Weighted Bones Exceeded! {str(len(parsedMesh.skeleton.weightedBones))} / {maxWeightedBones}")
+		errorInfoDict["MaxWeightedBonesExceeded"] = f"Max Weighted Bones Exceeded ({len(parsedMesh.skeleton.weightedBones)} / {maxWeightedBones})"
 		addErrorToDict(errorDict, "MaxWeightedBonesExceeded", None)
 	"""
 	if armatureObj != None and len(parsedMesh.skeleton.weightedBones) == 0 and len(parsedMesh.skeleton.boneList) > 0:
@@ -3207,6 +3214,10 @@ Use the "Limit Total and Normalize All Weights" button the RE Mesh tab.
 	wildsGame = options.get("wildsGame")
 	if wildsGame is None:
 		wildsGame = targetCollection.get(WILDS_GAME_KEY, "MHWILDS") if targetCollection is not None else "MHWILDS"
+	hybridMaterials = set()
+	if meshVersion == 221108797 and parsedMesh.skeleton and len(parsedMesh.skeleton.weightedBones) > 256:
+		from .re4_hybrid import prepare
+		hybridMaterials = prepare(parsedMesh, json.loads(targetCollection.get("RE4Palette", "[]")))
 	reMesh = ParsedREMeshToREMesh(
 		parsedMesh,
 		meshVersion,
@@ -3216,7 +3227,14 @@ Use the "Limit Total and Normalize All Weights" button the RE Mesh tab.
 	if targetCollection != None:
 		reMesh.fileHeader.lodGroupNameHash = int(targetCollection.get("LODGroupNameHash","0"))
 	progress_stage("Writing mesh file", 97)
-	writeREMesh(reMesh, filePath)
+	if hybridMaterials:
+		from .re4_materials import export_bundle
+		paths = [bpy.path.abspath(options.get(key, "")) if options.get(key) else ""
+			for key in ("hybridMDF", "hybridSTM", "hybridDXC")]
+		export_bundle(filePath, targetCollection.get("RE4SourceMesh"), hybridMaterials,
+			lambda dest: writeREMesh(reMesh, dest), *paths)
+	else:
+		writeREMesh(reMesh, filePath)
 	meshWriteEndTime = time.time()
 	meshWriteExportTime =  meshWriteEndTime - meshWriteStartTime
 	print(f"Converting to RE Mesh took {timeFormat%(meshWriteExportTime * 1000)} ms.")

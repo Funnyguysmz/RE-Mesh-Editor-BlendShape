@@ -1,12 +1,12 @@
 #Author: NSA Cloud
 bl_info = {
-	"name": "RE-Mesh-Editor-BlendShape",
+	"name": "RE-Mesh-Editor-BlendShape | RE4R Hybrid 1024 beta 1",
 	"author": "NSA Cloud, Forked by Ridog8, BlendShape by Dimcirui",
 	"version": (0, 75, 2),
 	"blender": (4, 3, 2),
 	"location": "File > Import-Export",
 	"description": "Import and export RE Engine Mesh files natively into Blender. No Noesis required.",
-	"warning": "",
+	"warning": "RE4R Hybrid 1024 beta 1",
 	"wiki_url": "https://github.com/Dimcirui/RE-Mesh-Editor-BlendShape",
 	"tracker_url": "https://github.com/Dimcirui/RE-Mesh-Editor-BlendShape/issues",
 	"category": "Import-Export"}
@@ -49,7 +49,6 @@ REME_FEATURES = {
 }
 
 import bpy
-from . import addon_updater_ops
 from datetime import datetime
 import os
 from bpy_extras.io_utils import ExportHelper,ImportHelper
@@ -777,7 +776,7 @@ class REMeshPreferences(AddonPreferences):
 		row = layout.row(align=True)
 		row.operator("re_mesh.chunk_path_list_reorder_item", text="Move Up").direction = 'UP'
 		row.operator("re_mesh.chunk_path_list_reorder_item", text="Move Down").direction = 'DOWN'
-		addon_updater_ops.update_settings_ui(self,context)
+		layout.label(text="RE4R Hybrid 1024 beta 1 · 手动更新")
 class ImportREMesh(Operator, ImportHelper):
 	'''Import RE Engine Mesh File'''
 	bl_idname = "re_mesh.importfile"
@@ -1158,6 +1157,9 @@ class ExportREMesh(Operator, ExportHelper):
 	   default = 8,
 	   min = 1,
 	   max = 32)
+	hybridMDF : StringProperty(name="源 MDF2.32", subtype="FILE_PATH", description="留空自动查找同名材质")
+	hybridSTM : StringProperty(name="源 natives/STM", subtype="DIR_PATH", description="原始 MMTR 所在的 STM 目录")
+	hybridDXC : StringProperty(name="DXC x64", subtype="DIR_PATH", description="微软 dxcompiler.dll 和 dxil.dll 所在的可信目录")
 	normalizeWeights : BoolProperty(
 	   name = "Normalize Weights",
 	   description = "Normalize each set of vertex weights to 1.0 automatically/on export.",
@@ -1278,6 +1280,11 @@ class ExportREMesh(Operator, ExportHelper):
 		limitRow.prop(self,"limitTotalCount", text="Max Weights")
 		row5 = layout.row()
 		row5.prop(self,"normalizeWeights")
+		if self.filename_ext == ".221108797" or self.filepath.endswith(".221108797"):
+			box = self.layout.box()
+			box.label(text="RE4R · 1024 混合蒙皮（自动）")
+			for field in ("hybridMDF", "hybridSTM", "hybridDXC"):
+				box.prop(self, field)
 		if self.filename_ext in (".241111606", ".221108797", ".260209350", ".2109148288", ".250925211"):
 					row = layout.row()
 					split = row.split(factor=0.48)
@@ -1331,6 +1338,9 @@ class ExportREMesh(Operator, ExportHelper):
 			"splitLoopVertices": self.splitLoopVertices,
 			"limitTotal": self.limitTotal,
 			"limitTotalCount": self.limitTotalCount,
+			"hybridMDF": self.hybridMDF,
+			"hybridSTM": self.hybridSTM,
+			"hybridDXC": self.hybridDXC,
 			"normalizeWeights": self.normalizeWeights,
 			"preserveMaterialTable": self.preserveMaterialTable,
 			# AUTO: the game recorded on the mesh collection at import decides
@@ -2065,7 +2075,6 @@ from .modules.mdf.re_mdf_live_preview import registerLivePreview,unregisterLiveP
 from .modules import i18n
 
 def register():
-	addon_updater_ops.register(bl_info)
 	#Language switch first, so its panel heads the RE Mesh tab
 	i18n.register(classes)
 	for classEntry in classes:
@@ -2114,7 +2123,6 @@ def unregister():
 	unregister_preview()
 	unregisterLivePreview()
 	del bpy.types.WindowManager.enableModFileTracking
-	addon_updater_ops.unregister()
 	for classEntry in classes:
 		bpy.utils.unregister_class(classEntry)
 	i18n.unregister()

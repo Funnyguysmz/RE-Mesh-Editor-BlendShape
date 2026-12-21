@@ -189,7 +189,10 @@ def ReadWeightBuffer(weightBuffer,tags):
 	#weightArray = np.frombuffer(weightBuffer,dtype=f"<{stride//2}B")
 	weightArray = np.frombuffer(weightBuffer,dtype="<8B")
 	boneIndicesList = weightArray[::2]
-	if "SixWeightCompressed" in tags:
+	if "RE4Hybrid" in tags:
+		from .re4_hybrid import decode
+		boneIndicesList = decode(boneIndicesList, weightArray[1::2]).tolist()
+	elif "SixWeightCompressed" in tags:
 		#TODO make decompression faster, this can probably done entirely through numpy with pack and unpackbits
 		#Spent too much time trying to get it to work through numpy only, gave up and used ctypes instead
 		#Convert byte array to list of uint64 to be passed to bitfield
@@ -1297,7 +1300,10 @@ class ParsedREMesh:
 				
 				if bone.boneName in self.skeleton.weightedBones:
 					try:
-						bone.boundingBox = reMesh.boneBoundingBoxHeader.bboxList[weightedBoneIndex]
+						boxIndex = weightedBoneIndex
+						if reMesh.meshVersion == VERSION_RE4 and len(self.skeleton.weightedBones) > 256:
+							boxIndex = self.skeleton.weightedBones.index(bone.boneName)
+						bone.boundingBox = reMesh.boneBoundingBoxHeader.bboxList[boxIndex]
 						weightedBoneIndex += 1
 					except:
 						print("WARNING: Missing bone bounding box, likely incorrectly exported mesh mod")
@@ -1306,6 +1312,8 @@ class ParsedREMesh:
 		#Parse Vertex Buffer
 		if reMesh.meshBufferHeader != None:
 			tags = set()
+			if reMesh.meshVersion == VERSION_RE4 and getattr(reMesh.skeletonHeader, "remapCount", 0) > 256:
+				tags.add("RE4Hybrid")
 			if reMesh.meshVersion in SIX_WEIGHT_MESH_VERSIONS or reMesh.fileHeader.version == 250707828:#Street Fighter 6 mesh version + MH Wilds, #Pragmata internal mesh version uses 6 weight but RE9 uses 8
 				tags.add("SixWeightCompressed")#Add tag to parse compressed weights
 			if reMesh.meshVersion == VERSION_ONIWOTS:

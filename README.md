@@ -1,3 +1,5 @@
+> **RE4R Hybrid 1024 Beta 1** · [中文安装与导出说明](RE4R-Hybrid-1024.md) · 本分支请使用专用测试包，下面是上游说明。
+
 # RE-Mesh-Editor-BlendShape
 
 A Blender add-on for importing and exporting RE Engine mesh and mdf2 files, focused on

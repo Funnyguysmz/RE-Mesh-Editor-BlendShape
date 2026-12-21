@@ -2071,7 +2071,7 @@ def PackSixWeightIndices(boneIndicesList):
 	return packed.astype("<u8", copy=False).reshape((-1, 1)).view(np.uint8).reshape((-1, 8))
 
 
-def WriteToWeightBuffer(bufferStream,boneWeightsList,boneIndicesList,isSixWeight=False,normalizeWeights=True,version=None,fillEmptyRows=True):
+def WriteToWeightBuffer(bufferStream,boneWeightsList,boneIndicesList,isSixWeight=False,normalizeWeights=True,version=None,fillEmptyRows=True,hybrid=False):
 	
 	if isSixWeight:
 		boneIndicesArray = PackSixWeightIndices(boneIndicesList)
@@ -2085,6 +2085,9 @@ def WriteToWeightBuffer(bufferStream,boneWeightsList,boneIndicesList,isSixWeight
 	
 	
 	boneWeightsArray = QuantizeWeightArrayToBytes(boneWeightsList, normalizeWeights, fillEmptyRows)
+	if hybrid:
+		from .re4_hybrid import encode
+		boneIndicesArray, boneWeightsArray = encode(boneIndicesList, boneWeightsArray)
 	
 	if normalizeWeights and (255 - np.sum(boneWeightsArray,axis = 1,dtype = np.int32) != 0).any():
 		raiseWarning("Non normalized weights detected on sub mesh! Weights may not behave as expected in game!")
@@ -2211,6 +2214,7 @@ def ParsedREMeshToREMesh(parsedMesh,meshVersion,normalizeWeights=True,wildsAscen
 	version = meshFileVersionToNewVersionDict.get(meshVersion,getNearestRemapVersion(meshVersion))
 	print(f"Remapped Version:{version}")
 	sd = sizeData(version)
+	hybrid = meshVersion == 221108797 and parsedMesh.skeleton is not None and len(parsedMesh.skeleton.weightedBones) > 256
 	wildsAscendance = wildsAscendance and version == VERSION_MHWILDS
 	if wildsAscendance:
 		sd.MESH_HEADER_SIZE += 8#Ascendance (Demo) header carries 8 more bytes
@@ -2347,7 +2351,7 @@ def ParsedREMeshToREMesh(parsedMesh,meshVersion,normalizeWeights=True,wildsAscen
 							if parsedMesh.bufferHasExtraWeight and len(parsedSubMesh.extraWeightIndicesList) != 0 and len(parsedSubMesh.extraWeightIndicesList) == len(parsedSubMesh.extraWeightList):
 								WriteToWeightBufferExtended(weightBuffer,parsedSubMesh.weightList,parsedSubMesh.weightIndicesList,extraWeightBuffer,parsedSubMesh.extraWeightList,parsedSubMesh.extraWeightIndicesList,isSixWeight,normalizeWeights,version)
 							else:
-								WriteToWeightBuffer(weightBuffer,parsedSubMesh.weightList,parsedSubMesh.weightIndicesList,isSixWeight,normalizeWeights,version)
+								WriteToWeightBuffer(weightBuffer,parsedSubMesh.weightList,parsedSubMesh.weightIndicesList,isSixWeight,normalizeWeights,version,hybrid=hybrid)
 						
 						#DD2 shapekeys
 						if len(parsedSubMesh.secondaryWeightIndicesList) != 0 and len(parsedSubMesh.secondaryWeightIndicesList) == len(parsedSubMesh.secondaryWeightList):
@@ -2512,6 +2516,12 @@ def ParsedREMeshToREMesh(parsedMesh,meshVersion,normalizeWeights=True,wildsAscen
 			bone.useSecondaryWeight = parsedBone.useSecondaryWeight
 			reMesh.skeletonHeader.boneInfoList.append(bone)
 		
+		if meshVersion == 221108797 and reMesh.skeletonHeader.remapCount > 256:
+			lookup = {b.boneName: i for i, b in enumerate(parsedMesh.skeleton.boneList)}
+			order = [lookup[name] for name in parsedMesh.skeleton.weightedBones]
+			reMesh.skeletonHeader.boneRemapList = order
+			reMesh.boneBoundingBoxHeader.bboxList = [parsedMesh.skeleton.boneList[i].boundingBox for i in order]
+
 		reMesh.skeletonHeader.boneHeaderOffset = getPaddedPos(reMesh.fileHeader.skeletonOffset + sd.SKELETON_REMAP_TABLE_OFFSET + 2*reMesh.skeletonHeader.remapCount,16)
 		reMesh.skeletonHeader.boneLocalMatrixOffset = reMesh.skeletonHeader.boneHeaderOffset + reMesh.skeletonHeader.boneCount * sd.BONE_INFO_ENTRY_SIZE
 		reMesh.skeletonHeader.boneWorldMatrixOffset = reMesh.skeletonHeader.boneLocalMatrixOffset + reMesh.skeletonHeader.boneCount * sd.MATRIX_SIZE
