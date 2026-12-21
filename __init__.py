@@ -1,12 +1,12 @@
 #Author: NSA Cloud
 bl_info = {
-	"name": "RE-Mesh-Editor-BlendShape | RE4R Hybrid 1024 beta 1",
+	"name": "RE-Mesh-Editor-BlendShape | RE4R Hybrid 1024 beta 2",
 	"author": "NSA Cloud, Forked by Ridog8, BlendShape by Dimcirui",
 	"version": (0, 75, 2),
 	"blender": (4, 3, 2),
 	"location": "File > Import-Export",
 	"description": "Import and export RE Engine Mesh files natively into Blender. No Noesis required.",
-	"warning": "RE4R Hybrid 1024 beta 1",
+	"warning": "RE4R Hybrid 1024 beta 2",
 	"wiki_url": "https://github.com/Dimcirui/RE-Mesh-Editor-BlendShape",
 	"tracker_url": "https://github.com/Dimcirui/RE-Mesh-Editor-BlendShape/issues",
 	"category": "Import-Export"}
@@ -776,7 +776,7 @@ class REMeshPreferences(AddonPreferences):
 		row = layout.row(align=True)
 		row.operator("re_mesh.chunk_path_list_reorder_item", text="Move Up").direction = 'UP'
 		row.operator("re_mesh.chunk_path_list_reorder_item", text="Move Down").direction = 'DOWN'
-		layout.label(text="RE4R Hybrid 1024 beta 1 · 手动更新")
+		layout.label(text="RE4R Hybrid 1024 beta 2 · 手动更新")
 class ImportREMesh(Operator, ImportHelper):
 	'''Import RE Engine Mesh File'''
 	bl_idname = "re_mesh.importfile"

@@ -3215,9 +3215,10 @@ Use the "Limit Total and Normalize All Weights" button the RE Mesh tab.
 	if wildsGame is None:
 		wildsGame = targetCollection.get(WILDS_GAME_KEY, "MHWILDS") if targetCollection is not None else "MHWILDS"
 	hybridMaterials = set()
+	fourIssues = {}
 	if meshVersion == 221108797 and parsedMesh.skeleton and len(parsedMesh.skeleton.weightedBones) > 256:
 		from .re4_hybrid import prepare
-		hybridMaterials = prepare(parsedMesh, json.loads(targetCollection.get("RE4Palette", "[]")))
+		hybridMaterials = prepare(parsedMesh, json.loads(targetCollection.get("RE4Palette", "[]")), fourIssues)
 	reMesh = ParsedREMeshToREMesh(
 		parsedMesh,
 		meshVersion,
@@ -3232,7 +3233,7 @@ Use the "Limit Total and Normalize All Weights" button the RE Mesh tab.
 		paths = [bpy.path.abspath(options.get(key, "")) if options.get(key) else ""
 			for key in ("hybridMDF", "hybridSTM", "hybridDXC")]
 		export_bundle(filePath, targetCollection.get("RE4SourceMesh"), hybridMaterials,
-			lambda dest: writeREMesh(reMesh, dest), *paths)
+			lambda dest: writeREMesh(reMesh, dest), *paths, four_issues=fourIssues)
 	else:
 		writeREMesh(reMesh, filePath)
 	meshWriteEndTime = time.time()

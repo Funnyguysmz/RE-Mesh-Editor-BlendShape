@@ -22,6 +22,30 @@ materials = importlib.import_module(base + "re4_materials")
 
 
 class HybridTests(unittest.TestCase):
+    def test_four_slot_overflow_and_marker(self):
+        ids = np.array([[0, 255, 1023, 0, 0, 0, 0, 0],
+                        [0, 1, 2, 191, 0, 0, 0, 0]])
+        active = np.array([[True]*3 + [False]*5, [True]*4 + [False]*4])
+        self.assertIsNone(codec.check_four(ids, active))
+        ids[1, 3] = 192
+        self.assertIn("冲突", codec.check_four(ids, active))
+        active[0, 3] = True
+        self.assertIn("最多", codec.check_four(ids, active))
+
+    def test_four_slot_shader_operands(self):
+        compiler = importlib.import_module(base + "hybrid_mmtr.compiler")
+        def wave(i):
+            return f"  %x{i} = call i32 @dx.op.waveReadLaneFirst.i32(i32 118, i32 %{i})"
+        ir = "\n".join([f"  %{i} = arg" for i in range(4)] +
+                       [wave(i) for i in (0, 1, 2, 3, 0)])
+        code = compiler.patch(ir, False, four=True)
+        self.assertIn("%wide = icmp uge i32 %3, 192", code)
+        self.assertEqual(code.count("select i1 %wide"), 4)
+        with self.assertRaises(ValueError):
+            compiler.patch(ir, False)
+        with self.assertRaises(ValueError):
+            compiler.patch(ir + "\n" + wave(2), False, four=True)
+
     def test_mixed_stream(self):
         ids = np.array([[0, 255, 2, 3, 4, 5, 6, 7],
                         [256, 511, 512, 1023, 0, 255, 0, 0]], dtype="<u2")

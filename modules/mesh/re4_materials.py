@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
 
-from .hybrid_mmtr.verified import KNOWN
+from .hybrid_mmtr.verified import KNOWN, FOUR_SOURCE, FOUR_PACKED
 
 
 def stm(path):
@@ -53,24 +53,27 @@ def resource(root, name):
     return path
 
 
-def material_files(source, root, output, affected, compiler):
+def material_files(source, root, output, affected, compiler, four_issues=None):
     data = bytearray(source.read_bytes())
     materials = list(entries(data))
     missing = affected.difference(name for name, _, _ in materials)
     if missing:
         raise ValueError(f"MDF 缺少材质 {sorted(missing)}")
     cache, files, links = {}, {}, {}
+    four_paths = set()
     for name, path, offset in materials:
         if name not in affected:
             continue
         if path not in links:
             raw = resource(root, path).read_bytes()
             digest = hashlib.sha256(raw).hexdigest()
-            # Recognize the four verified templates and our own content-addressed outputs.
+            four = digest in (FOUR_SOURCE, FOUR_PACKED)
+            if four:
+                four_paths.add(path)
             if digest not in KNOWN and path != f"_Chainsaw/MasterMaterial/Custom/H10/{digest}.mmtr":
                 from .hybrid_mmtr.compiler import convert
                 try:
-                    raw = convert(raw, dxc(compiler), cache)
+                    raw = convert(raw, dxc(compiler), cache, four=four)
                 except Exception as exc:
                     raise ValueError(f"{name} / {path}: {exc}") from exc
                 digest = hashlib.sha256(raw).hexdigest()
@@ -81,6 +84,8 @@ def material_files(source, root, output, affected, compiler):
                 data.extend((new + "\0").encode("utf-16le"))
             else:
                 links[path] = None
+        if path in four_paths and four_issues and name in four_issues:
+            raise ValueError(f"{name}: {four_issues[name]}")
         if links[path] is not None:
             struct.pack_into("<Q", data, offset, links[path])
     for name, path, _ in entries(data):
@@ -89,7 +94,7 @@ def material_files(source, root, output, affected, compiler):
     return files, bytes(data)
 
 
-def export_bundle(filename, origin, affected, write_mesh, mdf="", stm_dir="", compiler=""):
+def export_bundle(filename, origin, affected, write_mesh, mdf="", stm_dir="", compiler="", four_issues=None):
     dest = Path(filename).absolute()
     if not dest.name.lower().endswith(".mesh.221108797"):
         raise ValueError("RE4 Hybrid 输出文件名须为 *.mesh.221108797")
@@ -103,7 +108,7 @@ def export_bundle(filename, origin, affected, write_mesh, mdf="", stm_dir="", co
     if not root.is_dir():
         raise ValueError("请指定包含源 MMTR 的 natives/STM 目录")
     output = stm(dest) or dest.parent / "natives/STM"
-    files, files_mdf = material_files(source, root, output, affected, compiler)
+    files, files_mdf = material_files(source, root, output, affected, compiler, four_issues)
     files[target] = files_mdf
     with TemporaryDirectory(dir=dest.parent) as folder:
         tmp = Path(folder)

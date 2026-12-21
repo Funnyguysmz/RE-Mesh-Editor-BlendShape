@@ -88,38 +88,46 @@ def rebuild(raw, info, changes):
             raise ValueError("Unsupported RE4 MMTR: out[t['offset']:t['trailer_offset']] == changes.get(s['index'], raw[s['offset']:s['trailer_offset']])")
     return out
 
-def patch(ir, vs):
-    """Trace two INDEX inputs or the eight pre-wave CS operands.
+def patch(ir, vs, four=False):
+    """Trace the verified INDEX inputs or pre-wave CS operands.
 
     Insert the discriminator before any skinning arithmetic. Numeric SSA
     operands keep their numbering because all inserted values are named.
     """
     if vs:
         slots = {int(n): int(slot) for n, slot in re.findall('^; INDEX\\s+(\\d+)\\s+xyzw\\s+(\\d+)', ir, re.M)}
-        if not slots in ({0: 4, 1: 5}, {0: 4, 1: 6}):
-            raise ValueError('Unsupported RE4 MMTR: slots in ({0: 4, 1: 5}, {0: 4, 1: 6})')
+        allowed = ({0: 4},) if four else ({0: 4, 1: 5}, {0: 4, 1: 6})
+        if slots not in allowed:
+            raise ValueError(f"Unexpected INDEX inputs: {slots}")
         loads = {}
         for row in re.finditer('^  %(\\d+) = call i32 @dx.op.loadInput.i32\\(i32 4, i32 (\\d+), i32 0, i8 (\\d+), i32 undef\\).*?$', ir, re.M):
             num, sig, ch = map(int, row.groups())
             if sig in slots.values():
                 loads[sig, ch] = str(num)
                 start = row.end() + 1
-        args = [loads[slots[j], k] for j in range(2) for k in range(4)]
+        args = [loads[slots[j], k] for j in range(len(slots)) for k in range(4)]
     else:
         args = re.findall(' = call i32 @dx.op.waveReadLaneFirst.i32\\(i32 118, i32 %(\\d+)\\)', ir)
-        if not (len(args) == 16 and len(set(args[:8])) == 8 and (set(args[:8]) == set(args[8:]))):
-            raise ValueError('Unsupported RE4 MMTR: len(args) == 16 and len(set(args[:8])) == 8 and (set(args[:8]) == set(args[8:]))')
+        if four:
+            if len(args) != 5 or args[4] != args[0]:
+                raise ValueError("Expected four skinning operands and a repeated first operand")
+        elif len(args) != 16 or set(args[:8]) != set(args[8:]):
+            raise ValueError("Expected two sets of eight skinning operands")
         start = ir.rfind('\n', 0, ir.index(' = call i32 @dx.op.waveReadLaneFirst.i32')) + 1
     a, b = (ir[:start], ir[start:])
-    args = args[:8]
-    if not len(set(args)) == 8:
-        raise ValueError('Unsupported RE4 MMTR: len(set(args)) == 8')
+    width = 4 if four else 8
+    args = args[:width]
+    if len(set(args)) != width:
+        raise ValueError('Repeated or missing bone indices')
     # Decode three 10-bit slots per little-endian word, with bits 30..31 reserved.
-    code = [f'  %both = and i32 %{args[3]}, %{args[7]}', '  %wide = icmp uge i32 %both, 192']
+    if four:
+        code = [f'  %wide = icmp uge i32 %{args[3]}, 192']
+    else:
+        code = [f'  %both = and i32 %{args[3]}, %{args[7]}', '  %wide = icmp uge i32 %both, 192']
     for k, i in enumerate(args):
         if not len(re.findall('%' + i + '\\b', a)) == 1:
             raise ValueError("Unsupported RE4 MMTR: len(re.findall('%' + i + '\\\\b', a)) == 1")
-        if k < 6:
+        if k < (3 if four else 6):
             start = k // 3 * 4 + k % 3
             shift = k % 3 * 2
             lo, hi = args[start:start + 2]
@@ -137,7 +145,7 @@ def interface_chunks(data: bytes):
     info = decode_dxbc(data, 0)
     return {c['tag']: data[c['offset'] + 8:c['offset'] + 8 + c['size']] for c in info['chunks'] if c['tag'] in ('ISG1', 'OSG1', 'PSG1', 'SFI0')}
 
-def convert(raw, dll, cache):
+def convert(raw, dll, cache, four=False):
     info = parse(raw)
     refs = [(r["name"], ref) for r in info["records"] for ref in r["refs"]]
     targets = {ref["shader"] for name, ref in refs
@@ -150,16 +158,16 @@ def convert(raw, dll, cache):
     try:
         for index in sorted(targets):
             shader = info["shaders"][index]
-            key = shader["sha256"]
+            key = (shader["sha256"], four)
             if key not in cache:
                 src = raw[shader["offset"]:shader["trailer_offset"]]
                 old = comp.disassemble(src)
-                blob, _ = comp.assemble(patch(old, shader["stage"] == "vs"))
+                blob, _ = comp.assemble(patch(old, shader["stage"] == "vs", four))
                 blob, _ = comp.validate(retain_reflection(blob, src))
                 actual = comp.disassemble(blob)
                 if (interface_chunks(blob) != interface_chunks(src)
                         or reflection_differences(old, actual)
-                        or actual.count("select i1 %wide") != 8):
+                        or actual.count("select i1 %wide") != (4 if four else 8)):
                     raise ValueError(f"DXIL contract mismatch at {index}")
                 cache[key] = blob
             changes[index] = cache[key]

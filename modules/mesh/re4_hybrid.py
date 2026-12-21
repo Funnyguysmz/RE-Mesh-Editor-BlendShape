@@ -43,7 +43,18 @@ def encode(ids, weights):
     return packed, weights
 
 
-def prepare(mesh, original):
+def check_four(ids, active):
+    """Single-INDEX shaders ignore the second word. Never drop an influence."""
+    wide = ((ids >= 256) & active).any(axis=1)
+    excess = wide & (active.sum(axis=1) > 3)
+    if excess.any():
+        return f"顶点 {np.argmax(excess)} 的四槽材质扩展后最多支持 3 个影响，请先调整权重或骨骼顺序"
+    collision = ~wide & active[:, 3] & (ids[:, 3] >= 192)
+    if collision.any():
+        return f"顶点 {np.argmax(collision)} 第四个索引与四槽扩展标记冲突，请调整骨骼顺序"
+
+
+def prepare(mesh, original, four_issues=None):
     """Keep source palette stable, reserving legacy slots for 7/8 influence rows."""
     palette = mesh.skeleton.weightedBones
     if len(palette) > 1024:
@@ -79,14 +90,20 @@ def prepare(mesh, original):
         if len(low) > 192:
             raise ValueError("Too many overlapping legacy markers, adjust bone order")
         preferred[:256] = sorted(preferred[:256], key=lambda name: name not in low)
-    mapping = np.array([preferred.index(n) for n in palette], dtype="<u2")
+    positions = {name: i for i, name in enumerate(preferred)}
+    mapping = np.array([positions[n] for n in palette], dtype="<u2")
     affected = set()
     count = 0
     for part, ids, active in parts:
         part.weightIndicesList = mapped = mapping[ids]
         rows = ((mapped >= 256) & active).any(axis=1)
+        name = mesh.materialNameList[part.materialIndex]
+        if four_issues is not None:
+            issue = check_four(mapped, active)
+            if issue:
+                four_issues.setdefault(name, issue)
         if rows.any():
-            affected.add(mesh.materialNameList[part.materialIndex])
+            affected.add(name)
             count += int(rows.sum())
     palette[:] = preferred
     print(f"RE4 Hybrid: {len(palette)} palette entries, {count} wide vertices", sorted(affected))
