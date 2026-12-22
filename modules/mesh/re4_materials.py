@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
 
-from .hybrid_mmtr.verified import KNOWN, FOUR_SOURCE, FOUR_PACKED
+from .hybrid_mmtr.verified import KNOWN, FOUR_DIGESTS
 
 
 def stm(path):
@@ -67,7 +67,7 @@ def material_files(source, root, output, affected, compiler, four_issues=None):
         if path not in links:
             raw = resource(root, path).read_bytes()
             digest = hashlib.sha256(raw).hexdigest()
-            four = digest in (FOUR_SOURCE, FOUR_PACKED)
+            four = digest in FOUR_DIGESTS
             if four:
                 four_paths.add(path)
             if digest not in KNOWN and path != f"_Chainsaw/MasterMaterial/Custom/H10/{digest}.mmtr":

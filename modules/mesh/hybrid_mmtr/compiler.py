@@ -100,11 +100,17 @@ def patch(ir, vs, four=False):
         if slots not in allowed:
             raise ValueError(f"Unexpected INDEX inputs: {slots}")
         loads = {}
+        rows = []
         for row in re.finditer('^  %(\\d+) = call i32 @dx.op.loadInput.i32\\(i32 4, i32 (\\d+), i32 0, i8 (\\d+), i32 undef\\).*?$', ir, re.M):
             num, sig, ch = map(int, row.groups())
             if sig in slots.values():
+                if (sig, ch) in loads:
+                    raise ValueError("Duplicate INDEX input channel")
+                rows.append(row)
                 loads[sig, ch] = str(num)
                 start = row.end() + 1
+        if len(loads) != len(slots) * 4:
+            raise ValueError("Missing INDEX input channels")
         args = [loads[slots[j], k] for j in range(len(slots)) for k in range(4)]
     else:
         args = re.findall(' = call i32 @dx.op.waveReadLaneFirst.i32\\(i32 118, i32 %(\\d+)\\)', ir)
@@ -119,6 +125,19 @@ def patch(ir, vs, four=False):
     args = args[:width]
     if len(set(args)) != width:
         raise ValueError('Repeated or missing bone indices')
+    # Some outline VS variants load y only in a later conditional block.
+    # Read all four inputs in the entry block so every use is dominated.
+    # Keep the old numeric SSA definitions to preserve DXIL numbering.
+    delayed = vs and four and re.search(r"^  (?:br |switch )", ir[rows[0].start():start], re.M)
+    original = args
+    if delayed:
+        a, b = ir[:rows[0].start()], ir[rows[0].start():]
+        if re.search(r"^  (?:br |switch )", a, re.M):
+            raise ValueError("INDEX input outside the entry block")
+        args = [f"hybridInput{k}" for k in range(width)]
+        for row in rows:
+            channel = int(row.group(3))
+            a += row.group(0).replace("%" + row.group(1) + " =", "%" + args[channel] + " =") + "\n"
     # Decode three 10-bit slots per little-endian word, with bits 30..31 reserved.
     if four:
         code = [f'  %wide = icmp uge i32 %{args[3]}, 192']
@@ -136,7 +155,8 @@ def patch(ir, vs, four=False):
         else:
             val = '0'
         code.append(f'  %decoded{k} = select i1 %wide, i32 {val}, i32 %{i}')
-        b, count = re.subn('%' + i + '\\b', f'%decoded{k}', b)
+        operand = r"%" + original[k] + r"\b(?!\s*=)"
+        b, count = re.subn(operand, f'%decoded{k}', b)
         if not count >= 1:
             raise ValueError('Unsupported RE4 MMTR: count >= 1')
     return a + '\n'.join(code) + '\n' + b

@@ -46,6 +46,32 @@ class HybridTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compiler.patch(ir + "\n" + wave(2), False, four=True)
 
+    def test_delayed_four_slot_vertex_input(self):
+        compiler = importlib.import_module(base + "hybrid_mmtr.compiler")
+        def load(i, channel):
+            return (f"  %{i} = call i32 @dx.op.loadInput.i32(i32 4, i32 4, "
+                    f"i32 0, i8 {channel}, i32 undef)")
+        rows = ["; INDEX 0 xyzw 4", load(1, 0), load(2, 2), load(3, 3),
+                "  %4 = add i32 %1, %2", "  br label %5", "; <label>:5",
+                load(6, 1), "  %7 = add i32 %6, %3"]
+        code = compiler.patch("\n".join(rows), True, four=True)
+        self.assertLess(code.index("%wide ="), code.index("  br label"))
+        self.assertIn("%4 = add i32 %decoded0, %decoded2", code)
+        self.assertIn("%7 = add i32 %decoded1, %decoded3", code)
+        self.assertIn(load(6, 1), code)
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            compiler.patch("\n".join(rows[:7]), True, four=True)
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            compiler.patch("\n".join(rows + [load(8, 0)]), True, four=True)
+
+    def test_four_slot_registry(self):
+        verified = importlib.import_module(base + "hybrid_mmtr.verified")
+        for source, packed in verified.FOUR_TEMPLATES.items():
+            self.assertIn(source, verified.FOUR_DIGESTS)
+            self.assertNotIn(source, verified.KNOWN)
+            self.assertIn(packed, verified.FOUR_DIGESTS)
+            self.assertIn(packed, verified.KNOWN)
+
     def test_mixed_stream(self):
         ids = np.array([[0, 255, 2, 3, 4, 5, 6, 7],
                         [256, 511, 512, 1023, 0, 255, 0, 0]], dtype="<u2")
